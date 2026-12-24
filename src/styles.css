@@ -504,8 +504,14 @@ ul { margin: 0; padding: 0; list-style: none; }
 .field-hint { font-size: 11.5px; color: var(--faint); line-height: 1.35; }
 .field-warn { font-size: 11.5px; color: var(--red); font-weight: 600; }
 .input, .select {
-  width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm);
-  background: #fff; color: var(--text); font-size: 14px;
+  width: 100%; max-width: 100%; min-width: 0;
+  padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: #fff; color: var(--text); font-size: 16px;
+}
+/* iOS renders date/time inputs with an intrinsic width that overflows the
+   container; strip native appearance so width:100% is honoured. */
+.input[type="date"], .input[type="time"] {
+  -webkit-appearance: none; appearance: none;
 }
 .input:focus, .select:focus { outline: 2px solid var(--green); outline-offset: -1px; }
 .textarea { resize: vertical; line-height: 1.4; }
