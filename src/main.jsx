@@ -8,6 +8,7 @@ import { TeamsPage } from './pages/TeamsPage.jsx'
 import { TeamDetailPage } from './pages/TeamDetailPage.jsx'
 import { MatchDetailPage } from './pages/MatchDetailPage.jsx'
 import { TournamentDetailPage } from './pages/TournamentDetailPage.jsx'
+import { TournamentViewPage } from './pages/TournamentViewPage.jsx'
 import { SettingsPage } from './pages/SettingsPage.jsx'
 import { StoreProvider } from './context/StoreContext.jsx'
 import './styles.css'
@@ -24,7 +25,9 @@ const router = createHashRouter([
       { path: 'teams', element: <TeamsPage /> },
       { path: 'teams/:teamId', element: <TeamDetailPage /> },
       { path: 'match/:matchId', element: <MatchDetailPage /> },
-      { path: 'tournaments/:tourId', element: <TournamentDetailPage /> },
+      { path: 'tournaments/new', element: <TournamentDetailPage /> },
+      { path: 'tournaments/:tourId/edit', element: <TournamentDetailPage /> },
+      { path: 'tournaments/:tourId', element: <TournamentViewPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],

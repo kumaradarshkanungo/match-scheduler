@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildInviteMessage, longDateOrdinal, inviteFormatLabel } from '../src/lib/invite.js'
+import { buildInviteMessage, buildSquadMessage, longDateOrdinal, inviteFormatLabel } from '../src/lib/invite.js'
 
 describe('invite message', () => {
   const team = { name: 'Ultimate Warriors' }
@@ -50,5 +50,21 @@ describe('invite message', () => {
     const msg = buildInviteMessage(match, team, { name: 'Red Cup', overs: 20, ball: 'red' })
     expect(msg).toContain('Format: *T20 Red Ball*')
     expect(msg).toContain('Dress Code: *White Jersey*')
+  })
+
+  it('builds a squad message listing players (with (T) for tentative)', () => {
+    const players = [
+      { name: 'Adarsh Kanungo', tentative: false },
+      { name: 'Vikram Singh', tentative: true },
+    ]
+    const msg = buildSquadMessage(match, team, tournament, players)
+    // Same header as the invite…
+    expect(msg).toContain('Format: *T30 White Ball*')
+    expect(msg).toContain('Opponent: *Icarus XI*')
+    // …but a squad list instead of the confirm line.
+    expect(msg).not.toContain('Playing Squad')
+    expect(msg).toContain('1. Adarsh Kanungo')
+    expect(msg).toContain('2. Vikram Singh (T)')
+    expect(msg).not.toContain('Please confirm your availability')
   })
 })

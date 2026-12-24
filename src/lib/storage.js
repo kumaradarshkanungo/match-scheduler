@@ -178,6 +178,8 @@ export function normalizeStore(store) {
       // (red/white). Dress code is derived from the ball, not stored.
       overs: Number.isFinite(t.overs) ? t.overs : 30,
       ball: t.ball === 'red' ? 'red' : 'white',
+      // Completed tournaments aren't shown as "active" on team cards.
+      completed: t.completed === true,
       // Used to draft match invite messages (per tournament).
       matchFee: t.matchFee || '',
       groundName: t.groundName || '',
@@ -199,9 +201,13 @@ export function normalizeStore(store) {
       venue: m.venue || '',
       status: m.status === 'tentative' ? 'tentative' : 'confirmed',
       notes: m.notes || '',
-      // Who's playing (player ids) + whether the app owner is playing (personal
-      // calendar). Preserved across CricHeroes re-syncs.
-      lineup: Array.isArray(m.lineup) ? m.lineup : [],
+      // Who's playing: [{ id, tentative }] (legacy string ids are migrated).
+      // `imPlaying` = whether the app owner plays (personal calendar).
+      lineup: Array.isArray(m.lineup)
+        ? m.lineup
+            .map(x => (typeof x === 'string' ? { id: x, tentative: false } : { id: x?.id, tentative: !!x?.tentative }))
+            .filter(x => x.id)
+        : [],
       imPlaying: m.imPlaying === true,
       // Provenance: matches pulled from CricHeroes carry source + externalId so
       // re-syncs update (not duplicate) them and manual matches stay untouched.

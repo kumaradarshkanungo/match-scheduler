@@ -42,12 +42,11 @@ export function inviteFormatLabel(match, team, tournament) {
   return resolveMatchFormat(match, team, tournament).formatLabel
 }
 
-export function buildInviteMessage(match, team, tournament) {
+// Shared header: title + match details (used by both invite + squad messages).
+function inviteHeaderLines(match, team, tournament) {
   const fmt = resolveMatchFormat(match, team, tournament)
   const ground = tournament?.groundName || match?.venue || team?.name || 'Ground'
-  const title = `${ground} Tournament League Match`
-  const lines = [`*${title}*`, '===================']
-
+  const lines = [`*${ground} Tournament League Match*`, '===================']
   if (match?.date) lines.push(`Date: *${longDateOrdinal(match.date)}*`)
   if (match?.startTime) lines.push(`Time: *${formatTime12(match.startTime)}*`)
   lines.push(`Format: *${fmt.formatLabel}*`)
@@ -56,8 +55,27 @@ export function buildInviteMessage(match, team, tournament) {
   lines.push(`Opponent: *${match?.opponent || 'TBD'}*`)
   lines.push(`Venue: *${match?.venue || ground}*`)
   if (tournament?.locationUrl) lines.push(`Location: ${tournament.locationUrl}`)
-  lines.push('———————————')
-  lines.push('Please confirm your availability 🙌🏻')
-  lines.push('———————————')
-  return lines.join('\n')
+  return lines
+}
+
+export function buildInviteMessage(match, team, tournament) {
+  return [
+    ...inviteHeaderLines(match, team, tournament),
+    '———————————',
+    'Please confirm your availability 🙌🏻',
+    '———————————',
+  ].join('\n')
+}
+
+// Same header, but lists the selected Playing XI instead of the confirm line.
+// `players` = [{ name, tentative }]; tentative players get a "(T)" suffix.
+export function buildSquadMessage(match, team, tournament, players) {
+  const list = (players || []).map((p, i) => `${i + 1}. ${p.name}${p.tentative ? ' (T)' : ''}`)
+  const body = list.length ? list : ['_Squad to be confirmed_']
+  return [
+    ...inviteHeaderLines(match, team, tournament),
+    '———————————',
+    ...body,
+    '———————————',
+  ].join('\n')
 }

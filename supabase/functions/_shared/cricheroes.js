@@ -12,9 +12,11 @@
 // change without notice — this is a best-effort personal-use integration, not a
 // supported API.
 
-// Build a CricHeroes team "matches" URL from a team id (and optional slug).
+// Build a CricHeroes team "matches" URL. `pagesize=100` makes the public page
+// return BOTH upcoming fixtures AND past results (the default page only returns
+// ~12 upcoming), so past matches sync too — no auth / server-action needed.
 export function teamMatchesUrl(teamId, slug = 'team') {
-  return `https://cricheroes.com/team-profile/${teamId}/${slug}/matches`
+  return `https://cricheroes.com/team-profile/${teamId}/${slug}/matches?pagesize=100`
 }
 
 // Build a CricHeroes team "members" URL (the squad roster).

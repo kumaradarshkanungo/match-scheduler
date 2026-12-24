@@ -7,7 +7,7 @@ import { OVERS_OPTIONS, BALL_COLORS, dressCodeForBall } from '../lib/schedule.js
 
 const EMPTY = {
   name: '', color: TEAM_COLORS[1], teamIds: [],
-  overs: 30, ball: 'white', matchFee: '', groundName: '', locationUrl: '',
+  overs: 30, ball: 'white', completed: false, matchFee: '', groundName: '', locationUrl: '',
 }
 
 // Full-screen tournament editor (replaces the modal). Format (T20/T30 + ball) is
@@ -34,28 +34,34 @@ export function TournamentDetailPage() {
     setForm(f => ({ ...f, teamIds: f.teamIds.includes(id) ? f.teamIds.filter(x => x !== id) : [...f.teamIds, id] }))
   }
 
+  // Where to go when leaving the editor: back to the tournament view for an
+  // existing one, or the Tournaments list when creating / after delete.
+  const toList = () => navigate('/teams', { state: { tab: 'tours' } })
+  const toView = () => (isNew ? toList() : navigate(`/tournaments/${tourId}`))
+
   function save() {
     const payload = {
       name: form.name.trim(), color: form.color, teamIds: form.teamIds,
       overs: Number(form.overs) || 30, ball: form.ball === 'red' ? 'red' : 'white',
+      completed: form.completed,
       matchFee: String(form.matchFee).trim(), groundName: form.groundName.trim(), locationUrl: form.locationUrl.trim(),
     }
     if (isNew) addTournament(payload)
     else updateTournament(existing.id, payload)
-    navigate('/teams')
+    toView()
   }
 
   function remove() {
     if (existing && window.confirm(`Delete "${existing.name}"? Matches keep their fixtures but lose the tournament link.`)) {
       deleteTournament(existing.id)
-      navigate('/teams')
+      toList()
     }
   }
 
   if (!isNew && !existing) {
     return (
       <div className="page">
-        <AppHeader auth={auth} title="Tournament" onBack={() => navigate('/teams')} />
+        <AppHeader auth={auth} title="Tournament" onBack={toList} />
         <div className="page-body"><p className="empty-note">Tournament not found.</p></div>
       </div>
     )
@@ -63,7 +69,7 @@ export function TournamentDetailPage() {
 
   return (
     <div className="page">
-      <AppHeader auth={auth} title={isNew ? 'Add Tournament' : 'Edit Tournament'} onBack={() => navigate('/teams')} />
+      <AppHeader auth={auth} title={isNew ? 'Add Tournament' : 'Edit Tournament'} onBack={toView} />
       <div className="page-body">
         <div className="form">
           <label className="field">
@@ -94,6 +100,17 @@ export function TournamentDetailPage() {
               Format: <strong>T{form.overs} {form.ball === 'red' ? 'Red' : 'White'} Ball</strong> ·
               Dress code: <strong>{dressCodeForBall(form.ball)}</strong> (auto).
             </span>
+          </div>
+
+          <div className="field">
+            <span className="field-label">Status</span>
+            <div className="toggle-row">
+              <button type="button" className={`toggle-btn ${!form.completed ? 'active' : ''}`}
+                onClick={() => set({ completed: false })}>Active</button>
+              <button type="button" className={`toggle-btn ${form.completed ? 'active' : ''}`}
+                onClick={() => set({ completed: true })}>Completed</button>
+            </div>
+            <span className="field-hint">Completed tournaments are hidden from a team's active tournaments.</span>
           </div>
 
           <p className="section-eyebrow" style={{ margin: '4px 0 0' }}>Invite details</p>
@@ -142,7 +159,7 @@ export function TournamentDetailPage() {
             {isNew ? 'Add Tournament' : 'Save Changes'}
           </button>
           {isNew
-            ? <button className="btn btn-ghost" onClick={() => navigate('/teams')}>Cancel</button>
+            ? <button className="btn btn-ghost" onClick={toList}>Cancel</button>
             : <button className="btn btn-danger-ghost" onClick={remove}>Delete Tournament</button>}
         </div>
       </div>

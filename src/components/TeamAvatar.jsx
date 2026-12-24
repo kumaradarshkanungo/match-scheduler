@@ -15,7 +15,7 @@ export function TeamAvatar({ team, size = 44, radius = 12 }) {
     )
   }
   return (
-    <span className="team-avatar" style={{ ...style, background: team?.color }}>
+    <span className="team-avatar" style={{ ...style, backgroundColor: team?.color }}>
       {initial}
     </span>
   )

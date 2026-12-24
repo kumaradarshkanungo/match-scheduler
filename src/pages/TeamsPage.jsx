@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState } from 'react'
+import { useNavigate, useLocation } from 'react-router-dom'
 import { AppHeader } from '../components/AppHeader.jsx'
 import { TeamAvatar } from '../components/TeamAvatar.jsx'
 import { useStoreCtx } from '../context/StoreContext.jsx'
 import { useMatchModal } from '../context/MatchModalContext.jsx'
-import { shortLabel, slotLabel, sharedPlayerClashes, todayISO } from '../lib/schedule.js'
+import { shortLabel, slotLabel, todayISO } from '../lib/schedule.js'
 
 // Screen 3: Teams & Tournaments Hub. Teams are linked from Settings → CricHeroes
 // Teams; tapping one opens its detail screen. Tournaments open a full edit page.
@@ -13,7 +13,9 @@ export function TeamsPage() {
   const { teams, tournaments, matches, store } = s
   const { openNew } = useMatchModal()
   const navigate = useNavigate()
-  const [tab, setTab] = useState('teams')
+  const location = useLocation()
+  // Land on the tab requested by the caller (e.g. returning from a tournament).
+  const [tab, setTab] = useState(() => (location.state?.tab === 'tours' ? 'tours' : 'teams'))
 
   // Teams come from CricHeroes, so only Tournaments offers a manual "+".
   const addRight = tab === 'tours' ? (
@@ -58,10 +60,27 @@ export function TeamsPage() {
           </>
         ) : (
           <>
-            {tournaments.map(tour => (
-              <TournamentCard key={tour.id} tour={tour} teams={teams} onEdit={() => navigate(`/tournaments/${tour.id}`)} />
-            ))}
-            <button className="add-tile" onClick={() => navigate('/tournaments/new')}>+ Add New Tournament</button>
+            {(() => {
+              const activeTours = tournaments.filter(t => !t.completed)
+              const doneTours = tournaments.filter(t => t.completed)
+              return (
+                <>
+                  {activeTours.length > 0 && <h3 className="list-head">Active ({activeTours.length})</h3>}
+                  {activeTours.map(tour => (
+                    <TournamentCard key={tour.id} tour={tour} teams={teams} onEdit={() => navigate(`/tournaments/${tour.id}`)} />
+                  ))}
+                  <button className="add-tile" onClick={() => navigate('/tournaments/new')}>+ Add New Tournament</button>
+                  {doneTours.length > 0 && (
+                    <>
+                      <h3 className="list-head">Completed ({doneTours.length})</h3>
+                      {doneTours.map(tour => (
+                        <TournamentCard key={tour.id} tour={tour} teams={teams} done onEdit={() => navigate(`/tournaments/${tour.id}`)} />
+                      ))}
+                    </>
+                  )}
+                </>
+              )
+            })()}
           </>
         )}
       </div>
@@ -70,10 +89,7 @@ export function TeamsPage() {
 }
 
 function TeamCard({ team, store, tournaments, matches, onOpen, onAddMatch }) {
-  const active = tournaments.filter(t => (t.teamIds || []).includes(team.id))
-  const clashes = useMemo(() => sharedPlayerClashes(store, team.id), [store, team.id])
-  const clashTeams = new Set(clashes.map(c => c.otherTeamId))
-  const clashPlayers = new Set(clashes.flatMap(c => c.players))
+  const active = tournaments.filter(t => (t.teamIds || []).includes(team.id) && !t.completed)
   const next = matches
     .filter(m => m.teamId === team.id && m.date >= todayISO())
     .sort((a, b) => (a.date < b.date ? -1 : 1))[0]
@@ -100,13 +116,6 @@ function TeamCard({ team, store, tournaments, matches, onOpen, onAddMatch }) {
         </div>
       )}
 
-      {clashTeams.size > 0 && (
-        <div className="conflict-alert" onClick={e => e.stopPropagation()}>
-          ⚠ Shared player conflict alert ({clashPlayers.size} player{clashPlayers.size === 1 ? '' : 's'} also booked with{' '}
-          {[...clashTeams].map(id => store.teams.find(t => t.id === id)?.name).filter(Boolean).join(', ')})
-        </div>
-      )}
-
       <div className="team-foot">
         <div className="next-match">
           {next ? (
@@ -128,14 +137,15 @@ function TeamCard({ team, store, tournaments, matches, onOpen, onAddMatch }) {
   )
 }
 
-function TournamentCard({ tour, teams, onEdit }) {
+function TournamentCard({ tour, teams, onEdit, done }) {
   const enrolled = teams.filter(t => (tour.teamIds || []).includes(t.id))
   const fmt = `T${tour.overs || 30} ${tour.ball === 'red' ? 'Red' : 'White'} Ball`
   return (
-    <article className="tour-card" onClick={onEdit}>
+    <article className={`tour-card ${done ? 'is-done' : ''}`} onClick={onEdit}>
       <div className="tour-top">
         <span className="tour-dot" style={{ background: tour.color }} />
         <h3 className="tour-name">{tour.name || 'Untitled tournament'}</h3>
+        {done && <span className="tag tag-done">Completed</span>}
         <span className="team-chevron" aria-hidden>›</span>
       </div>
       <p className="tour-fmt">{fmt}{tour.groundName ? ` · ${tour.groundName}` : ''}</p>

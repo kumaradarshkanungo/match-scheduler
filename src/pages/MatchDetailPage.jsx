@@ -1,18 +1,27 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { AppHeader } from '../components/AppHeader.jsx'
+import { Modal } from '../components/Modal.jsx'
 import { PlayerAvatar } from '../components/TeamAvatar.jsx'
 import { useStoreCtx } from '../context/StoreContext.jsx'
 import {
   BALL_COLORS, OVERS_OPTIONS, bufferConflict, isWeekend, longLabel,
   slotFromTime, formatTime12, addHoursToTime, resolveMatchFormat,
 } from '../lib/schedule.js'
-import { buildInviteMessage } from '../lib/invite.js'
+import { buildInviteMessage, buildSquadMessage } from '../lib/invite.js'
 
 const EMPTY = {
   teamId: '', tournamentId: '', date: '', startTime: '',
   overs: 20, ball: 'white', venue: '', opponent: '',
   status: 'confirmed', notes: '', lineup: [], imPlaying: false,
+}
+
+// Selected players first (in squad order), then the rest — applied on load/save
+// only, so the list doesn't reshuffle (and jump the scroll) while you tick boxes.
+function selectedFirst(players, lineup) {
+  const sel = new Set((lineup || []).map(x => x.id))
+  const ids = players.map(p => p.playerId)
+  return [...ids.filter(id => sel.has(id)), ...ids.filter(id => !sel.has(id))]
 }
 
 // Full-screen match editor (replaces the old modal). All the fixture fields
@@ -31,15 +40,24 @@ export function MatchDetailPage() {
   const [form, setForm] = useState(EMPTY)
   const [lineupSearch, setLineupSearch] = useState('')
   const [flash, setFlash] = useState('')
+  const [copyOpen, setCopyOpen] = useState(false)
+  const [order, setOrder] = useState([]) // stable player display order (playerIds)
 
-  // Seed the form once (from the existing match, or router-state defaults).
+  // Seed the form once (from the existing match, or router-state defaults), and
+  // snapshot the player order selected-first at that moment.
   useEffect(() => {
+    let seeded = null, t = null
     if (isNew) {
       const init = location.state || {}
-      const team = teamsById[init.teamId] || teams[0]
-      setForm({ ...EMPTY, teamId: team?.id || '', ...init })
+      t = teamsById[init.teamId] || teams[0]
+      seeded = { ...EMPTY, teamId: t?.id || '', ...init }
     } else if (existing) {
-      setForm({ ...EMPTY, ...existing })
+      t = teamsById[existing.teamId]
+      seeded = { ...EMPTY, ...existing }
+    }
+    if (seeded) {
+      setForm(seeded)
+      setOrder(selectedFirst(t?.players || [], seeded.lineup || []))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [matchId])
@@ -74,34 +92,58 @@ export function MatchDetailPage() {
   const dateIsWeekend = form.date ? isWeekend(form.date) : true
   const canSave = form.teamId && form.date && dateIsWeekend
 
+  // --- Lineup (array of { id, tentative }) --------------------------------
+  const inLineup = id => form.lineup.some(x => x.id === id)
+  const isTentativePlayer = id => form.lineup.find(x => x.id === id)?.tentative === true
   function togglePlayer(id) {
     setForm(f => ({
       ...f,
-      lineup: f.lineup.includes(id) ? f.lineup.filter(x => x !== id) : [...f.lineup, id],
+      lineup: f.lineup.some(x => x.id === id)
+        ? f.lineup.filter(x => x.id !== id)
+        : [...f.lineup, { id, tentative: false }],
+    }))
+  }
+  function toggleTentative(id) {
+    setForm(f => ({
+      ...f,
+      lineup: f.lineup.map(x => (x.id === id ? { ...x, tentative: !x.tentative } : x)),
     }))
   }
 
-  // Players matching the Playing-XI search box.
+  // Squad in the stable display order (selected-first is applied only on
+  // load/save, not on every toggle), filtered by the search box.
   const filteredSquad = useMemo(() => {
+    const byId = new Map(squad.map(p => [p.playerId, p]))
+    const ordered = order.map(id => byId.get(id)).filter(Boolean)
+    for (const p of squad) if (!order.includes(p.playerId)) ordered.push(p)
     const q = lineupSearch.trim().toLowerCase()
-    return q ? squad.filter(p => (p.name || '').toLowerCase().includes(q)) : squad
-  }, [squad, lineupSearch])
+    return q ? ordered.filter(p => (p.name || '').toLowerCase().includes(q)) : ordered
+  }, [squad, order, lineupSearch])
 
-  // Draft the WhatsApp invite from the current form + its tournament.
-  const inviteMessage = () => buildInviteMessage(form, team, tournament)
+  // Selected players (in lineup order) with names, for the squad message.
+  const lineupPlayers = form.lineup
+    .map(x => ({ name: squad.find(p => p.playerId === x.id)?.name || 'Player', tentative: x.tentative }))
 
+  // --- Messaging ----------------------------------------------------------
   function invite() {
-    window.open(`https://wa.me/?text=${encodeURIComponent(inviteMessage())}`, '_blank', 'noopener')
+    window.open(`https://wa.me/?text=${encodeURIComponent(buildInviteMessage(form, team, tournament))}`, '_blank', 'noopener')
   }
-  async function copyInvite() {
+  function sendSquad() {
+    const msg = buildSquadMessage(form, team, tournament, lineupPlayers)
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener')
+  }
+  async function copyText(text, label) {
     try {
-      await navigator.clipboard.writeText(inviteMessage())
-      setFlash('Invite copied to clipboard')
+      await navigator.clipboard.writeText(text)
+      setFlash(`${label} copied to clipboard`)
     } catch {
-      setFlash('Copy failed — long-press the WhatsApp draft to copy')
+      setFlash('Copy failed — open WhatsApp and copy there')
     }
+    setCopyOpen(false)
     setTimeout(() => setFlash(''), 2500)
   }
+  const copyInvite = () => copyText(buildInviteMessage(form, team, tournament), 'Invite')
+  const copySquad = () => copyText(buildSquadMessage(form, team, tournament, lineupPlayers), 'Squad')
   const canInvite = form.teamId && form.date
 
   function save() {
@@ -120,9 +162,15 @@ export function MatchDetailPage() {
       lineup: form.lineup,
       imPlaying: form.imPlaying,
     }
-    if (isNew) addMatch(payload)
-    else updateMatch(existing.id, payload)
-    navigate(-1)
+    if (isNew) {
+      const id = addMatch(payload)
+      navigate(`/match/${id}`, { replace: true }) // become the saved match, stay here
+    } else {
+      updateMatch(existing.id, payload)
+    }
+    setOrder(selectedFirst(squad, form.lineup)) // now float selected to the top
+    setFlash('Saved ✓')
+    setTimeout(() => setFlash(''), 1800)
   }
 
   function remove() {
@@ -147,7 +195,11 @@ export function MatchDetailPage() {
           <label className="field">
             <span className="field-label">Team</span>
             <select className="select" value={form.teamId}
-              onChange={e => set({ teamId: e.target.value, tournamentId: '', lineup: [] })}>
+              onChange={e => {
+                const t = teamsById[e.target.value]
+                set({ teamId: e.target.value, tournamentId: '', lineup: [] })
+                setOrder((t?.players || []).map(p => p.playerId))
+              }}>
               <option value="">Select a team…</option>
               {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
@@ -157,7 +209,7 @@ export function MatchDetailPage() {
             <span className="field-label">Tournament</span>
             <select className="select" value={form.tournamentId} onChange={e => set({ tournamentId: e.target.value })}>
               <option value="">No tournament / friendly</option>
-              {tourOptions.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              {tourOptions.map(t => <option key={t.id} value={t.id}>{t.name}{t.completed ? ' (completed)' : ''}</option>)}
             </select>
           </label>
 
@@ -269,16 +321,31 @@ export function MatchDetailPage() {
                   style={{ marginBottom: 8 }}
                 />
                 <div className="check-list lineup-list">
-                  {filteredSquad.map(p => (
-                    <label key={p.playerId} className="check-item lineup-item">
-                      <input type="checkbox" checked={form.lineup.includes(p.playerId)} onChange={() => togglePlayer(p.playerId)} />
-                      <PlayerAvatar player={p} size={30} />
-                      <span className="lineup-name">
-                        {p.name}
-                        {p.isCaptain && <span className="badge badge-c" title="Captain">C</span>}
-                      </span>
-                    </label>
-                  ))}
+                  {filteredSquad.map(p => {
+                    const sel = inLineup(p.playerId)
+                    return (
+                      <div key={p.playerId} className={`lineup-item ${sel ? 'is-sel' : ''}`}>
+                        <label className="lineup-pick">
+                          <input type="checkbox" checked={sel} onChange={() => togglePlayer(p.playerId)} />
+                          <PlayerAvatar player={p} size={30} />
+                          <span className="lineup-name">
+                            {p.name}
+                            {p.isCaptain && <span className="badge badge-c" title="Captain">C</span>}
+                          </span>
+                        </label>
+                        {sel && (
+                          <button
+                            type="button"
+                            className={`tent-btn ${isTentativePlayer(p.playerId) ? 'on' : ''}`}
+                            onClick={() => toggleTentative(p.playerId)}
+                            title="Mark tentative"
+                          >
+                            {isTentativePlayer(p.playerId) ? 'Tentative' : 'Confirm'}
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })}
                   {!filteredSquad.length && <span className="field-hint">No players match “{lineupSearch}”.</span>}
                 </div>
               </>
@@ -296,23 +363,42 @@ export function MatchDetailPage() {
           </label>
         </div>
 
-        <div className="match-foot" style={{ marginTop: 16 }}>
-          <button className="btn btn-primary" disabled={!canSave} onClick={save}>
-            {isNew ? 'Save Match' : 'Save Changes'}
-          </button>
-          <button className="btn btn-blue btn-invite" disabled={!canInvite} onClick={invite}>
-            📣 Invite on WhatsApp
-          </button>
-          <button className="btn btn-outline" disabled={!canInvite} onClick={copyInvite}>
-            📋 Copy invite message
-          </button>
-          {isNew
-            ? <button className="btn btn-ghost" onClick={() => navigate(-1)}>Cancel</button>
-            : <button className="btn btn-danger-ghost" onClick={remove}>Delete Match</button>}
+        <div className="icon-bar" style={{ marginTop: 16 }}>
+          <IconAct label="Save" variant="primary" disabled={!canSave} onClick={save} icon={<SaveIcon />} />
+          <IconAct label="Invite" variant="blue" disabled={!canInvite} onClick={invite} icon={<SendIcon />} />
+          <IconAct label="Squad" variant="blue" disabled={!canInvite || !form.lineup.length} onClick={sendSquad} icon={<SquadIcon />} />
+          <IconAct label="Copy" disabled={!canInvite} onClick={() => setCopyOpen(true)} icon={<CopyIcon />} />
+          {!isNew && <IconAct label="Delete" variant="danger" onClick={remove} icon={<TrashIcon />} />}
         </div>
 
         {flash && <div className="flash">{flash}</div>}
+
+        <Modal open={copyOpen} onClose={() => setCopyOpen(false)} title="Copy message">
+          <div className="btn-stack">
+            <button className="btn btn-primary" onClick={copyInvite}>Copy invite message</button>
+            <button className="btn btn-outline" disabled={!form.lineup.length} onClick={copySquad}>
+              Copy squad list {form.lineup.length ? `(${form.lineup.length})` : ''}
+            </button>
+          </div>
+        </Modal>
       </div>
     </div>
   )
 }
+
+// Compact icon action for the Match-page toolbar (icon + micro label, one line).
+function IconAct({ label, icon, onClick, disabled, variant = '' }) {
+  return (
+    <button type="button" className={`icon-act ${variant}`} onClick={onClick} disabled={disabled} aria-label={label} title={label}>
+      <span className="icon-act-glyph">{icon}</span>
+      <span className="icon-act-label">{label}</span>
+    </button>
+  )
+}
+
+const sv = { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }
+function SaveIcon() { return (<svg {...sv}><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>) }
+function SendIcon() { return (<svg {...sv}><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z" /></svg>) }
+function SquadIcon() { return (<svg {...sv}><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13A4 4 0 0 1 16 11" /></svg>) }
+function CopyIcon() { return (<svg {...sv}><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>) }
+function TrashIcon() { return (<svg {...sv}><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6" /></svg>) }

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AppHeader } from '../components/AppHeader.jsx'
 import { Modal } from '../components/Modal.jsx'
-import { TeamAvatar, PlayerAvatar } from '../components/TeamAvatar.jsx'
+import { TeamAvatar } from '../components/TeamAvatar.jsx'
 import { useStoreCtx } from '../context/StoreContext.jsx'
 import { useMatchModal } from '../context/MatchModalContext.jsx'
 import { TEAM_COLORS } from '../lib/storage.js'
@@ -21,7 +21,7 @@ export function TeamDetailPage() {
 
   const team = teams.find(t => t.id === teamId)
   const enrolled = useMemo(
-    () => tournaments.filter(t => (t.teamIds || []).includes(teamId)),
+    () => tournaments.filter(t => (t.teamIds || []).includes(teamId) && !t.completed),
     [tournaments, teamId]
   )
   const { upcoming, past } = useMemo(
@@ -111,35 +111,7 @@ export function TeamDetailPage() {
         {past.length ? (
           <ul className="tmatch-list">{past.map(renderMatch)}</ul>
         ) : (
-          <p className="empty-note sm">No past matches yet.</p>
-        )}
-
-        {/* Squad */}
-        <div className="detail-head"><h3>Squad ({players.length})</h3></div>
-        {players.length ? (
-          <ul className="player-list">
-            {players.map(p => (
-              <li key={p.playerId} className="player-row">
-                <PlayerAvatar player={p} />
-                <span className="player-main">
-                  <span className="player-name">
-                    {p.name}
-                    {p.isCaptain && <span className="badge badge-c" title="Captain">C</span>}
-                    {p.isAdmin && !p.isCaptain && <span className="badge" title="Admin">Admin</span>}
-                  </span>
-                  {(p.skill || p.batterCategory) && (
-                    <span className="player-meta">
-                      {p.skill}{p.skill && p.batterCategory ? ' · ' : ''}{p.batterCategory}
-                    </span>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="empty-note sm">
-            No players synced yet. {team.cricheroesTeamId ? 'Run a CricHeroes sync from Settings.' : ''}
-          </p>
+          <p className="empty-note sm">No past matches found.</p>
         )}
       </div>
 
