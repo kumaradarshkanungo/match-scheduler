@@ -1,0 +1,24 @@
+{
+  "name": "maidan",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Maidan — weekend cricket scheduler. A mobile-first multi-team, multi-tournament availability app that eliminates double-booking and speeds up weekend availability sharing. Data stored locally and optionally synced to Supabase for multi-device access. No custom server required.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.26.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
+    "vite": "^7.3.6",
+    "vitest": "^3.2.4"
+  }
+}

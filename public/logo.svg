@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="ts-logo-title">
+  <title id="ts-logo-title">Maidan</title>
+  <defs>
+    <linearGradient id="tsbg" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4ade80"/>
+      <stop offset="0.4" stop-color="#22c55e"/>
+      <stop offset="0.75" stop-color="#16a34a"/>
+      <stop offset="1" stop-color="#15803d"/>
+    </linearGradient>
+    <linearGradient id="tsedge" x1="10" y1="5" x2="55" y2="59" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ecfdf5" stop-opacity=".95"/>
+      <stop offset=".35" stop-color="#86efac" stop-opacity=".6"/>
+      <stop offset=".72" stop-color="#15803d" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#14532d"/>
+    </linearGradient>
+    <linearGradient id="tsshine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".30"/>
+      <stop offset=".45" stop-color="#ffffff" stop-opacity=".05"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="tsshadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="2" stdDeviation="1.5" flood-color="#064e2a" flood-opacity=".55"/>
+    </filter>
+    <filter id="tsglyph" x="-40%" y="-40%" width="180%" height="190%">
+      <feDropShadow dx="0" dy="1.2" stdDeviation="1" flood-color="#064e2a" flood-opacity=".7"/>
+    </filter>
+    <clipPath id="tsclip"><rect x="2" y="2" width="60" height="60" rx="15"/></clipPath>
+  </defs>
+
+  <!-- Rounded-square body -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="#0b5e32" filter="url(#tsshadow)"/>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="14.5" fill="url(#tsbg)" stroke="url(#tsedge)" stroke-width="1.5"/>
+  <rect x="5.5" y="5.5" width="53" height="53" rx="12" fill="none" stroke="#ecfdf5" stroke-opacity=".45" stroke-width="1"/>
+  <rect x="2.5" y="2.5" width="59" height="29" rx="14.5" fill="url(#tsshine)" clip-path="url(#tsclip)"/>
+
+  <!-- Cricket bat + ball -->
+  <g filter="url(#tsglyph)">
+    <!-- bat -->
+    <rect x="35.2" y="13" width="7" height="24" rx="3" fill="#fff7ed" transform="rotate(38 38.7 25)"/>
+    <rect x="37.4" y="34.5" width="3.2" height="9" rx="1.6" fill="#fde9cf" transform="rotate(38 39 39)"/>
+    <!-- ball -->
+    <circle cx="22" cy="42" r="7" fill="#dc2626"/>
+    <path d="M17 39.5 Q22 42 27 39.5" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.1" stroke-linecap="round"/>
+    <path d="M17 44.5 Q22 42 27 44.5" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.1" stroke-linecap="round"/>
+  </g>
+
+  <!-- Specular highlight -->
+  <path d="M13 10.5 H31" stroke="#ffffff" stroke-opacity=".52" stroke-width="1.2" stroke-linecap="round"/>
+</svg>
