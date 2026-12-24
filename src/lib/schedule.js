@@ -16,6 +16,104 @@ export const SLOTS = [
 
 const SLOT_ORDER = Object.fromEntries(SLOTS.map((s, i) => [s.id, i]))
 
+// ---- Ball type & match duration -------------------------------------------
+// Each team plays a ball type; a match's DURATION follows from its format:
+//   • Tennis ball  → 20 overs  → 3 hours.
+//   • Leather ball → 20 overs  → 3 hours, OR 30 overs → 5 hours.
+// So duration is driven by overs (30 → 5h, else 3h); tennis is always 20 → 3h.
+// Real start times come from CricHeroes (match_start_time); the end time is
+// derived from overs so the schedule shows an accurate window.
+export const BALL_TYPES = [
+  { id: 'leather', label: 'Leather' },
+  { id: 'tennis', label: 'Tennis' },
+]
+export const OVERS_OPTIONS = [20, 30]
+
+export function matchDurationHours(ballType, overs) {
+  if (ballType === 'tennis') return 3 // tennis is always 20 overs → 3h
+  return Number(overs) >= 30 ? 5 : 3 // leather: 30 overs → 5h, else 3h
+}
+
+// "07:00" + 5 → "12:00" (clamped to the day).
+export function addHoursToTime(hhmm, hours) {
+  const [h, m] = String(hhmm || '').split(':').map(Number)
+  if (!Number.isFinite(h)) return ''
+  const total = Math.max(0, Math.min(24 * 60, h * 60 + (m || 0) + Math.round(hours * 60)))
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+}
+
+// "07:00" -> "7:00 AM"
+export function formatTime12(hhmm) {
+  const [h, m] = String(hhmm || '').split(':').map(Number)
+  if (!Number.isFinite(h)) return ''
+  const ap = h < 12 ? 'AM' : 'PM'
+  const h12 = ((h + 11) % 12) + 1
+  return `${h12}:${String(m || 0).padStart(2, '0')} ${ap}`
+}
+
+// Bucket a real start time into a coarse slot (for the dashboard day grid).
+export function slotFromTime(hhmm) {
+  const h = parseInt(String(hhmm || '').split(':')[0], 10)
+  if (!Number.isFinite(h)) return 'morning'
+  if (h < 11) return 'morning'
+  if (h < 15) return 'midday'
+  return 'afternoon'
+}
+
+// The display time window for a match. Prefers the real start time + the
+// resolved duration; falls back to the coarse slot window with no start time.
+// `durationHours` comes from resolveMatchFormat (so tournament overs apply).
+export function matchTimeRange(m, durationHours) {
+  if (m?.startTime) {
+    const dur = Number.isFinite(durationHours) ? durationHours : matchDurationHours(m.ballType, m.overs)
+    const end = addHoursToTime(m.startTime, dur)
+    return `${formatTime12(m.startTime)} – ${formatTime12(end)}`
+  }
+  return slotTime(m?.slot)
+}
+
+// Ball options for leather cricket (tennis is its own ball type on the team).
+export const BALL_COLORS = [
+  { id: 'white', label: 'White Ball' },
+  { id: 'red', label: 'Red Ball' },
+]
+
+// Dress code is DERIVED from the ball: red → White Jersey, white → Color Jersey
+// (tennis defaults to Color Jersey).
+export function dressCodeForBall(ball) {
+  return ball === 'red' ? 'White Jersey' : 'Color Jersey'
+}
+
+// Resolve a match's effective format. Rules:
+//   • A TENNIS team always plays T20 tennis ball (3h).
+//   • Otherwise, if the match is LINKED TO A TOURNAMENT, the tournament decides
+//     overs (T20/T30) and ball (red/white) — not the individual match.
+//   • If NOT linked to a tournament, the match itself carries overs + ball.
+// Duration follows overs (30 → 5h, else 3h). Returns everything the UI needs.
+export function resolveMatchFormat(match, team, tournament) {
+  let overs, ball
+  if (team?.ballType === 'tennis') {
+    overs = 20; ball = 'tennis'
+  } else if (tournament) {
+    overs = Number(tournament.overs) || 30
+    ball = tournament.ball === 'red' ? 'red' : 'white'
+  } else {
+    overs = Number(match?.overs) || 20
+    ball = match?.ball === 'red' ? 'red' : 'white'
+  }
+  const durationHours = Number(overs) >= 30 ? 5 : 3
+  const ballLabel = ball === 'red' ? 'Red Ball' : ball === 'tennis' ? 'Tennis Ball' : 'White Ball'
+  return {
+    overs,
+    ball,
+    durationHours,
+    dressCode: dressCodeForBall(ball),
+    formatLabel: `T${overs} ${ballLabel}`,
+    fromTournament: ball !== 'tennis' && Boolean(tournament),
+    isTennis: ball === 'tennis',
+  }
+}
+
 export function slotLabel(id) {
   return SLOTS.find(s => s.id === id)?.label || id || ''
 }
@@ -186,6 +284,23 @@ export function matchesOn(matches, iso, teamId = null) {
   return (matches || [])
     .filter(m => m.date === iso && (!teamId || m.teamId === teamId))
     .sort((a, b) => (SLOT_ORDER[a.slot] ?? 9) - (SLOT_ORDER[b.slot] ?? 9))
+}
+
+// Order a team's matches for its detail screen: UPCOMING first (today, then
+// future, ascending), followed by PAST/completed (most-recent first). Undated
+// matches trail at the end of upcoming. Returns { upcoming, past, undated }.
+export function orderedTeamMatches(matches, teamId, today = new Date()) {
+  const t = todayISO(today)
+  const mine = (matches || []).filter(m => m.teamId === teamId)
+  const bySlot = (a, b) => (SLOT_ORDER[a.slot] ?? 9) - (SLOT_ORDER[b.slot] ?? 9)
+  const upcoming = mine
+    .filter(m => m.date && m.date >= t)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : bySlot(a, b)))
+  const past = mine
+    .filter(m => m.date && m.date < t)
+    .sort((a, b) => (a.date > b.date ? -1 : a.date < b.date ? 1 : bySlot(a, b)))
+  const undated = mine.filter(m => !m.date)
+  return { upcoming: [...upcoming, ...undated], past, undated }
 }
 
 // Count how many of the given weekend days have each status, for a team scope.

@@ -5,6 +5,9 @@ import App from './App.jsx'
 import { Dashboard } from './pages/Dashboard.jsx'
 import { SharePage } from './pages/SharePage.jsx'
 import { TeamsPage } from './pages/TeamsPage.jsx'
+import { TeamDetailPage } from './pages/TeamDetailPage.jsx'
+import { MatchDetailPage } from './pages/MatchDetailPage.jsx'
+import { TournamentDetailPage } from './pages/TournamentDetailPage.jsx'
 import { SettingsPage } from './pages/SettingsPage.jsx'
 import { StoreProvider } from './context/StoreContext.jsx'
 import './styles.css'
@@ -19,6 +22,9 @@ const router = createHashRouter([
       { index: true, element: <Dashboard /> },
       { path: 'share', element: <SharePage /> },
       { path: 'teams', element: <TeamsPage /> },
+      { path: 'teams/:teamId', element: <TeamDetailPage /> },
+      { path: 'match/:matchId', element: <MatchDetailPage /> },
+      { path: 'tournaments/:tourId', element: <TournamentDetailPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],

@@ -76,6 +76,14 @@ export function istDate(iso) {
   return new Date(t + IST_OFFSET_MS).toISOString().slice(0, 10)
 }
 
+// UTC ISO timestamp -> IST clock time "HH:MM" (24h).
+export function istTime(iso) {
+  const t = Date.parse(iso)
+  if (Number.isNaN(t)) return ''
+  const d = new Date(t + IST_OFFSET_MS)
+  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
+}
+
 // UTC ISO timestamp -> this app's slot id, bucketed by IST start hour.
 // < 11:00 → morning, 11:00–14:59 → midday, ≥ 15:00 → afternoon.
 export function istSlot(iso) {
@@ -129,6 +137,8 @@ export function parseTeamMatchesHtml(html, teamId) {
       city: strField(chunk, 'city_name'),
       tournament: strField(chunk, 'tournament_name'),
       status: strField(chunk, 'status'),
+      overs: numField(chunk, 'overs') || 20,
+      ballType: /tennis/i.test(strField(chunk, 'ball_type')) ? 'tennis' : 'leather',
     })
     seen.add(externalId)
   }
@@ -146,13 +156,23 @@ export function cricheroesFixturesToMatches(html, teamId) {
       externalId: f.externalId,
       source: 'cricheroes',
       date: istDate(f.start),
-      slot: istSlot(f.start),
+      startTime: istTime(f.start), // real IST clock time (fixes the timing)
+      slot: istSlot(f.start), // coarse bucket for the dashboard grid
+      overs: f.overs,
+      ballType: f.ballType,
       opponent: f.opponent,
       venue,
       tournamentName: f.tournament,
       status: f.status === 'upcoming' ? 'confirmed' : 'confirmed',
     }
   })
+}
+
+// The majority ball type across a set of parsed fixtures (default 'leather').
+export function majorityBallType(fixtures) {
+  let tennis = 0, leather = 0
+  for (const f of fixtures || []) (f.ballType === 'tennis' ? tennis++ : leather++)
+  return tennis > leather ? 'tennis' : 'leather'
 }
 
 // The team's own display name as it appears in its matches payload (the side
@@ -275,14 +295,19 @@ export function mergeCricheroesIntoStore(store, fixtures, maidanTeamId, makeId =
   const tourByName = new Map(tournaments.map(t => [String(t.name || '').trim().toLowerCase(), t.id]))
 
   // Resolve (or create) a tournament by name; ensure the team is enrolled.
-  function resolveTournamentId(name) {
+  // On creation, seed overs from CricHeroes (ball defaults to white — CricHeroes
+  // doesn't expose red/white, the user sets it in the tournament page).
+  function resolveTournamentId(name, overs) {
     const nm = String(name || '').trim()
     if (!nm) return ''
     const key = nm.toLowerCase()
     let id = tourByName.get(key)
     if (!id) {
       id = makeId('tour')
-      tournaments.push({ id, name: nm, color: PALETTE[tournaments.length % PALETTE.length], teamIds: [maidanTeamId] })
+      tournaments.push({
+        id, name: nm, color: PALETTE[tournaments.length % PALETTE.length], teamIds: [maidanTeamId],
+        overs: Number(overs) || 30, ball: 'white',
+      })
       tourByName.set(key, id)
       return id
     }
@@ -309,7 +334,7 @@ export function mergeCricheroesIntoStore(store, fixtures, maidanTeamId, makeId =
 
   for (const fx of fixtures || []) {
     if (!fx.date) { skipped++; continue }
-    const tournamentId = resolveTournamentId(fx.tournamentName)
+    const tournamentId = resolveTournamentId(fx.tournamentName, fx.overs)
     const prev = byExt.get(String(fx.externalId))
     const row = {
       id: prev?.id || makeId('m'),
@@ -318,9 +343,16 @@ export function mergeCricheroesIntoStore(store, fixtures, maidanTeamId, makeId =
       opponent: fx.opponent || '',
       date: fx.date,
       slot: fx.slot || 'morning',
+      startTime: fx.startTime || '',
+      overs: fx.overs || 20,
+      ball: prev?.ball === 'red' ? 'red' : 'white',
+      ballType: fx.ballType || 'leather',
       venue: fx.venue || '',
       status: fx.status || 'confirmed',
       notes: prev?.notes || '',
+      // Preserve USER data across re-syncs (CricHeroes doesn't own these):
+      lineup: Array.isArray(prev?.lineup) ? prev.lineup : [],
+      imPlaying: prev?.imPlaying ?? false,
       source: 'cricheroes',
       externalId: String(fx.externalId),
     }
@@ -347,6 +379,8 @@ export function upsertTeamDetails(store, maidanTeamId, details = {}) {
     if (details.name) next.name = details.name
     if (details.logo) next.logoUrl = details.logo
     if (details.cricheroesTeamId) next.cricheroesTeamId = String(details.cricheroesTeamId)
+    // Set ball type from CricHeroes only if the user hasn't chosen one.
+    if (details.ballType && !t.ballType) next.ballType = details.ballType
     if (players) {
       next.players = players
       next.roster = players.map(p => p.name).filter(Boolean)

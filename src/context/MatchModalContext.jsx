@@ -1,22 +1,18 @@
-import { createContext, useCallback, useContext, useState } from 'react'
-import { MatchModal } from '../components/MatchModal.jsx'
+import { createContext, useCallback, useContext } from 'react'
+import { useNavigate } from 'react-router-dom'
 
-// Lets any page open the Add/Edit Match modal (the one shared modal lives here,
-// rendered once at the app root). openNew(initial) prefills a blank form (e.g.
-// with a chosen date); openEdit(match) edits an existing fixture.
+// Match editing lives on a full page (/match/:id) now, not a modal — so we can
+// show lineup selection + "am I playing" alongside the edit fields. This context
+// keeps the familiar openNew/openEdit API (used across the app) but navigates.
 const MatchModalContext = createContext(null)
 
 export function MatchModalProvider({ children }) {
-  const [state, setState] = useState({ open: false, match: null, initial: null })
-
-  const openNew = useCallback((initial = null) => setState({ open: true, match: null, initial }), [])
-  const openEdit = useCallback(match => setState({ open: true, match, initial: null }), [])
-  const close = useCallback(() => setState(s => ({ ...s, open: false })), [])
-
+  const navigate = useNavigate()
+  const openNew = useCallback((initial = null) => navigate('/match/new', { state: initial || {} }), [navigate])
+  const openEdit = useCallback(match => navigate(`/match/${match.id}`), [navigate])
   return (
     <MatchModalContext.Provider value={{ openNew, openEdit }}>
       {children}
-      <MatchModal open={state.open} match={state.match} initial={state.initial} onClose={close} />
     </MatchModalContext.Provider>
   )
 }

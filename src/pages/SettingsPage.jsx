@@ -36,8 +36,13 @@ export function SettingsPage() {
     if (!res.ok) { setFlash(res.error); setTimeout(() => setFlash(''), 3000); return }
     setTeamUrl('')
     setFlash('Team linked — syncing squad & fixtures…')
-    const sync = await syncCricheroesNow()
-    setFlash(sync.ok ? 'Team synced from CricHeroes' : (sync.error || 'Linked, but sync failed — try Sync now'))
+    // Pass the combined link list so the sync sees the just-added team (state
+    // hasn't re-rendered yet).
+    const links = [...(ch.teams || []), res.link]
+    const sync = await syncCricheroesNow(links)
+    setFlash(sync.ok
+      ? `Synced from CricHeroes (${sync.added ?? 0} added)`
+      : (sync.error || 'Linked, but sync failed — try Sync all now'))
     setTimeout(() => setFlash(''), 4000)
   }
 

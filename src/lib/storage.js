@@ -166,12 +166,22 @@ export function normalizeStore(store) {
       logoUrl: t.logoUrl || '',
       cricheroesTeamId: t.cricheroesTeamId || '',
       source: t.source || '',
+      // Ball type the team plays (leather/tennis) — default for manual matches.
+      ballType: t.ballType === 'tennis' ? 'tennis' : 'leather',
     })),
     tournaments: tournaments.map(t => ({
       id: t.id || uid('tour'),
       name: t.name || '',
       color: t.color || TEAM_COLORS[1],
       teamIds: Array.isArray(t.teamIds) ? t.teamIds : [],
+      // Format is decided at the tournament level: overs (T20/T30) + ball
+      // (red/white). Dress code is derived from the ball, not stored.
+      overs: Number.isFinite(t.overs) ? t.overs : 30,
+      ball: t.ball === 'red' ? 'red' : 'white',
+      // Used to draft match invite messages (per tournament).
+      matchFee: t.matchFee || '',
+      groundName: t.groundName || '',
+      locationUrl: t.locationUrl || '',
     })),
     matches: matches.map(m => ({
       id: m.id || uid('m'),
@@ -180,9 +190,19 @@ export function normalizeStore(store) {
       opponent: m.opponent || '',
       date: m.date || '',
       slot: m.slot || 'morning',
+      // Real scheduled time + format. Overs/ball are used only when the match
+      // is NOT linked to a tournament (otherwise the tournament decides).
+      startTime: m.startTime || '',
+      overs: Number.isFinite(m.overs) ? m.overs : 20,
+      ball: m.ball === 'red' ? 'red' : 'white',
+      ballType: m.ballType === 'tennis' ? 'tennis' : 'leather',
       venue: m.venue || '',
       status: m.status === 'tentative' ? 'tentative' : 'confirmed',
       notes: m.notes || '',
+      // Who's playing (player ids) + whether the app owner is playing (personal
+      // calendar). Preserved across CricHeroes re-syncs.
+      lineup: Array.isArray(m.lineup) ? m.lineup : [],
+      imPlaying: m.imPlaying === true,
       // Provenance: matches pulled from CricHeroes carry source + externalId so
       // re-syncs update (not duplicate) them and manual matches stay untouched.
       source: m.source || '',

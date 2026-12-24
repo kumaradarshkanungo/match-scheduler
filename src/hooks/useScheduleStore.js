@@ -10,6 +10,10 @@ import {
   parseCricheroesTeamUrl,
   humanizeSlug,
 } from '../lib/storage.js'
+import {
+  mergeCricheroesIntoStore,
+  upsertTeamDetails,
+} from '../../supabase/functions/_shared/cricheroes.js'
 import { fetchRemoteStore, saveRemoteStore } from '../lib/remoteStore.js'
 import { supabase } from '../lib/supabase.js'
 
@@ -241,16 +245,16 @@ export function useScheduleStore(userId) {
     if (!parsed) return { ok: false, error: 'Paste a CricHeroes team URL (…/team-profile/<id>/<name>).' }
     const links = storeRef.current.settings?.cricheroes?.teams || []
     if (links.some(l => l.teamId === parsed.teamId)) return { ok: false, error: 'That team is already linked.' }
+    const maidanTeamId = uid('team')
+    const link = { teamId: parsed.teamId, slug: parsed.slug, url: String(url).trim(), maidanTeamId }
     setStore(prev => {
       const existing = prev.settings?.cricheroes?.teams || []
-      const maidanTeamId = uid('team')
       const color = TEAM_COLORS[(prev.teams?.length || 0) % TEAM_COLORS.length]
       const team = {
         id: maidanTeamId, name: humanizeSlug(parsed.slug), club: '', color,
         playerCount: 0, roster: [], players: [], logoUrl: '',
         cricheroesTeamId: parsed.teamId, source: 'cricheroes',
       }
-      const link = { teamId: parsed.teamId, slug: parsed.slug, url: String(url).trim(), maidanTeamId }
       return {
         ...prev,
         teams: [...(prev.teams || []), team],
@@ -260,7 +264,7 @@ export function useScheduleStore(userId) {
         },
       }
     })
-    return { ok: true }
+    return { ok: true, link }
   }, [])
 
   // Unlink a CricHeroes team: drop the link, the mapped Maidan team, and its
@@ -286,20 +290,50 @@ export function useScheduleStore(userId) {
   }, [])
 
   const [syncingCricheroes, setSyncingCricheroes] = useState(false)
-  const syncCricheroesNow = useCallback(async () => {
+  const syncCricheroesNow = useCallback(async (linksArg) => {
     if (!supabase || !userId) {
       return { ok: false, error: 'Sign in to sync (CricHeroes sync runs on the server).' }
     }
+    const links = (Array.isArray(linksArg) && linksArg.length)
+      ? linksArg
+      : (storeRef.current.settings?.cricheroes?.teams || [])
+    if (!links.length) return { ok: false, error: 'Link a CricHeroes team first.' }
     setSyncingCricheroes(true)
     try {
-      const { data, error } = await supabase.functions.invoke('sync-cricheroes', { body: {} })
+      // The Edge Function only FETCHES + PARSES (browsers can't, due to CORS) and
+      // returns the data. We merge it into the store here, so the browser is the
+      // single writer — no race with a server-side DB write.
+      const { data, error } = await supabase.functions.invoke('sync-cricheroes', {
+        body: { collect: true, links },
+      })
       if (error) throw error
       if (data?.error) throw new Error(data.error)
-      if (data?.skipped) return { ok: false, error: data.reason || 'Not configured yet.' }
-      // Re-pull the server copy so the newly-synced fixtures appear immediately.
-      const remote = await fetchRemoteStore(userId)
-      if (remote?.store) setStore(normalizeStore(remote.store))
-      return { ok: true, ...data }
+      const collected = data?.collected || []
+      let added = 0, updated = 0, failed = 0
+      setStore(prev => {
+        let working = prev
+        for (const r of collected) {
+          if (r.error || !r.maidanTeamId) { failed += 1; continue }
+          working = upsertTeamDetails(working, r.maidanTeamId, {
+            name: r.name, logo: r.logo, players: r.players, cricheroesTeamId: r.teamId, ballType: r.ballType,
+          })
+          const merged = mergeCricheroesIntoStore(working, r.fixtures || [], r.maidanTeamId, uid)
+          working = merged.store
+          added += merged.added; updated += merged.updated
+        }
+        return {
+          ...working,
+          settings: {
+            ...(working.settings || {}),
+            cricheroes: {
+              ...(working.settings?.cricheroes || {}),
+              lastSyncedAt: new Date().toISOString(),
+              lastResult: { added, updated, failed, teams: collected.length },
+            },
+          },
+        }
+      })
+      return { ok: true, added, updated, failed, teams: collected.length }
     } catch (e) {
       return { ok: false, error: e?.message || 'Sync failed' }
     } finally {

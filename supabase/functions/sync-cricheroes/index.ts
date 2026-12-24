@@ -23,6 +23,7 @@ import {
   cricheroesFixturesToMatches,
   mergeCricheroesIntoStore,
   upsertTeamDetails,
+  majorityBallType,
   uid,
 } from '../_shared/cricheroes.js'
 
@@ -80,10 +81,10 @@ async function syncUser(admin: ReturnType<typeof createClient>, userId: string) 
       let players: unknown[] = []
       try { players = parseTeamMembersHtml(await fetchText(teamMembersUrl(teamId, slug))) } catch { /* ignore */ }
 
-      working = upsertTeamDetails(working, link.maidanTeamId, {
-        name: info.name, logo: info.logo, players, cricheroesTeamId: teamId,
-      })
       const fixtures = cricheroesFixturesToMatches(matchesHtml, teamId)
+      working = upsertTeamDetails(working, link.maidanTeamId, {
+        name: info.name, logo: info.logo, players, cricheroesTeamId: teamId, ballType: majorityBallType(fixtures),
+      })
       const merged = mergeCricheroesIntoStore(working, fixtures, link.maidanTeamId, uid)
       working = merged.store
       perTeam.push({ teamId, maidanTeamId: link.maidanTeamId, name: info.name, players: players.length, found: fixtures.length, added: merged.added, updated: merged.updated })
@@ -104,6 +105,29 @@ async function syncUser(admin: ReturnType<typeof createClient>, userId: string) 
   if (upErr) throw upErr
 
   return { userId, teams: perTeam, syncedAt }
+}
+
+// Manual "collect" mode: fetch + parse each linked team and RETURN the data (no
+// DB writes). The browser then merges it into its own store and persists — so
+// there's a single writer and no clobber/race. Returns one entry per link.
+async function collectLinks(links: Array<Record<string, any>>) {
+  const out: unknown[] = []
+  for (const link of links || []) {
+    const teamId = parseTeamId(link.teamId || link.url || '')
+    if (!teamId) { out.push({ maidanTeamId: link.maidanTeamId, error: 'bad team url' }); continue }
+    const slug = link.slug || parseTeamSlug(link.url || '') || 'team'
+    try {
+      const matchesHtml = await fetchText(teamMatchesUrl(teamId, slug))
+      const info = teamInfoFromMatchesHtml(matchesHtml, teamId)
+      let players: unknown[] = []
+      try { players = parseTeamMembersHtml(await fetchText(teamMembersUrl(teamId, slug))) } catch { /* squad optional */ }
+      const fixtures = cricheroesFixturesToMatches(matchesHtml, teamId)
+      out.push({ maidanTeamId: link.maidanTeamId, teamId, name: info.name, logo: info.logo, ballType: majorityBallType(fixtures), players, fixtures })
+    } catch (e) {
+      out.push({ maidanTeamId: link.maidanTeamId, teamId, error: String((e as Error)?.message || e) })
+    }
+  }
+  return out
 }
 
 Deno.serve(async (req) => {
@@ -135,13 +159,20 @@ Deno.serve(async (req) => {
       return json({ scheduled: true, users: results.length, results })
     }
 
-    // Manual run: identify the caller from their JWT and sync just them.
+    // Authenticated caller (the app). Verify the user's JWT.
     const authHeader = req.headers.get('Authorization') || ''
     const token = authHeader.replace(/^Bearer\s+/i, '')
     if (!token) return json({ error: 'missing auth' }, 401)
     const { data: userData, error: userErr } = await admin.auth.getUser(token)
     if (userErr || !userData?.user) return json({ error: 'invalid token' }, 401)
 
+    // Manual "collect": return parsed data for the browser to apply (no DB write).
+    if (body?.collect) {
+      const collected = await collectLinks((body.links as Array<Record<string, any>>) || [])
+      return json({ collected })
+    }
+
+    // Fallback: server-side DB sync for this user (used if ever called directly).
     const result = await syncUser(admin, userData.user.id)
     return json(result)
   } catch (e) {

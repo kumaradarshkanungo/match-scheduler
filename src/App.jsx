@@ -4,12 +4,12 @@ import { MatchModalProvider, useMatchModal } from './context/MatchModalContext.j
 import { BottomNav } from './components/BottomNav.jsx'
 import { Login } from './components/Login.jsx'
 
-// Floating action button → open a blank Add Match form. Hidden on Settings and
-// the Share screen, which have their own primary actions.
+// Floating action button → add a match. Shown only on the dashboard; every
+// other screen has its own contextual "+ Fixture" button.
 function Fab() {
   const { openNew } = useMatchModal()
   const { pathname } = useLocation()
-  if (pathname.startsWith('/settings') || pathname.startsWith('/share')) return null
+  if (pathname !== '/') return null
   return (
     <button className="fab" aria-label="Add match" onClick={() => openNew()}>+</button>
   )

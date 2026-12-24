@@ -1,26 +1,23 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { AppHeader } from '../components/AppHeader.jsx'
-import { Modal } from '../components/Modal.jsx'
+import { TeamAvatar } from '../components/TeamAvatar.jsx'
 import { useStoreCtx } from '../context/StoreContext.jsx'
 import { useMatchModal } from '../context/MatchModalContext.jsx'
-import { TEAM_COLORS } from '../lib/storage.js'
 import { shortLabel, slotLabel, sharedPlayerClashes, todayISO } from '../lib/schedule.js'
 
-// Screen 3: Teams & Tournaments Hub. Lists managed teams with active tournament
-// tags, next fixture and roster counts, and surfaces shared-player conflict
-// alerts. A second tab manages the tournament list.
+// Screen 3: Teams & Tournaments Hub. Teams are linked from Settings → CricHeroes
+// Teams; tapping one opens its detail screen. Tournaments open a full edit page.
 export function TeamsPage() {
   const { auth, store: s } = useStoreCtx()
-  const { teams, tournaments, matches, store, addTeam, addTournament } = s
+  const { teams, tournaments, matches, store } = s
   const { openNew } = useMatchModal()
+  const navigate = useNavigate()
   const [tab, setTab] = useState('teams')
-  const [editTeam, setEditTeam] = useState(null)
-  const [editTour, setEditTour] = useState(null)
 
-  // Teams are linked from Settings → CricHeroes Teams, so only the Tournaments
-  // tab offers a manual "+".
+  // Teams come from CricHeroes, so only Tournaments offers a manual "+".
   const addRight = tab === 'tours' ? (
-    <button className="head-add" aria-label="Add tournament" onClick={() => setEditTour({})}>+</button>
+    <button className="head-add" aria-label="Add tournament" onClick={() => navigate('/tournaments/new')}>+</button>
   ) : null
 
   return (
@@ -46,7 +43,7 @@ export function TeamsPage() {
                 store={store}
                 tournaments={tournaments}
                 matches={matches}
-                onEdit={() => setEditTeam(team)}
+                onOpen={() => navigate(`/teams/${team.id}`)}
                 onAddMatch={() => openNew({ teamId: team.id })}
               />
             ))}
@@ -62,20 +59,17 @@ export function TeamsPage() {
         ) : (
           <>
             {tournaments.map(tour => (
-              <TournamentCard key={tour.id} tour={tour} teams={teams} onEdit={() => setEditTour(tour)} />
+              <TournamentCard key={tour.id} tour={tour} teams={teams} onEdit={() => navigate(`/tournaments/${tour.id}`)} />
             ))}
-            <button className="add-tile" onClick={() => setEditTour({})}>+ Add New Tournament</button>
+            <button className="add-tile" onClick={() => navigate('/tournaments/new')}>+ Add New Tournament</button>
           </>
         )}
       </div>
-
-      <TeamEditor team={editTeam} onClose={() => setEditTeam(null)} store={s} />
-      <TournamentEditor tour={editTour} onClose={() => setEditTour(null)} store={s} teams={teams} />
     </div>
   )
 }
 
-function TeamCard({ team, store, tournaments, matches, onEdit, onAddMatch }) {
+function TeamCard({ team, store, tournaments, matches, onOpen, onAddMatch }) {
   const active = tournaments.filter(t => (t.teamIds || []).includes(team.id))
   const clashes = useMemo(() => sharedPlayerClashes(store, team.id), [store, team.id])
   const clashTeams = new Set(clashes.map(c => c.otherTeamId))
@@ -84,15 +78,15 @@ function TeamCard({ team, store, tournaments, matches, onEdit, onAddMatch }) {
     .filter(m => m.teamId === team.id && m.date >= todayISO())
     .sort((a, b) => (a.date < b.date ? -1 : 1))[0]
   const nextTour = next && tournaments.find(t => t.id === next.tournamentId)
-  const initial = (team.name || '?').trim().charAt(0).toUpperCase()
+  const count = team.playerCount || (team.players || []).length
 
   return (
-    <article className="team-card" onClick={onEdit}>
+    <article className="team-card" onClick={onOpen}>
       <div className="team-top">
-        <span className="team-avatar" style={{ background: team.color }}>{initial}</span>
+        <TeamAvatar team={team} />
         <div className="team-id">
           <h3 className="team-name">{team.name || 'Untitled team'}</h3>
-          <p className="team-sub">{team.club || 'Club'} · {team.playerCount} Players</p>
+          <p className="team-sub">{count ? `${count} players` : 'No players synced yet'}</p>
         </div>
         <span className="team-chevron" aria-hidden>›</span>
       </div>
@@ -136,6 +130,7 @@ function TeamCard({ team, store, tournaments, matches, onEdit, onAddMatch }) {
 
 function TournamentCard({ tour, teams, onEdit }) {
   const enrolled = teams.filter(t => (tour.teamIds || []).includes(t.id))
+  const fmt = `T${tour.overs || 30} ${tour.ball === 'red' ? 'Red' : 'White'} Ball`
   return (
     <article className="tour-card" onClick={onEdit}>
       <div className="tour-top">
@@ -143,6 +138,7 @@ function TournamentCard({ tour, teams, onEdit }) {
         <h3 className="tour-name">{tour.name || 'Untitled tournament'}</h3>
         <span className="team-chevron" aria-hidden>›</span>
       </div>
+      <p className="tour-fmt">{fmt}{tour.groundName ? ` · ${tour.groundName}` : ''}</p>
       <div className="tag-row">
         {enrolled.length ? (
           enrolled.map(t => <span key={t.id} className="tag" style={{ '--tag': t.color }}>{t.name}</span>)
@@ -151,169 +147,5 @@ function TournamentCard({ tour, teams, onEdit }) {
         )}
       </div>
     </article>
-  )
-}
-
-// ---- Editors ------------------------------------------------------------
-function TeamEditor({ team, onClose, store }) {
-  const open = team != null
-  const editing = Boolean(team && team.id)
-  const [form, setForm] = useState({ name: '', club: '', playerCount: 0, color: TEAM_COLORS[0], roster: '' })
-
-  useEffect(() => {
-    if (!open) return
-    setForm({
-      name: team.name || '',
-      club: team.club || '',
-      playerCount: team.playerCount || 0,
-      color: team.color || TEAM_COLORS[0],
-      roster: (team.roster || []).join('\n'),
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
-
-  function save() {
-    const roster = form.roster.split('\n').map(x => x.trim()).filter(Boolean)
-    const payload = {
-      name: form.name.trim(),
-      club: form.club.trim(),
-      playerCount: Number(form.playerCount) || roster.length,
-      color: form.color,
-      roster,
-    }
-    if (editing) store.updateTeam(team.id, payload)
-    else store.addTeam(payload)
-    onClose()
-  }
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={editing ? 'Edit Team' : 'Add Team'}
-      footer={
-        <div className="match-foot">
-          <button className="btn btn-primary" disabled={!form.name.trim()} onClick={save}>
-            {editing ? 'Save Changes' : 'Add Team'}
-          </button>
-          {editing && (
-            <button className="btn btn-danger-ghost" onClick={() => { store.deleteTeam(team.id); onClose() }}>
-              Delete Team
-            </button>
-          )}
-        </div>
-      }
-    >
-      <div className="form">
-        <label className="field">
-          <span className="field-label">Team Name</span>
-          <input className="input" value={form.name} placeholder="e.g. Ultimate Warriors"
-            onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
-        </label>
-        <label className="field">
-          <span className="field-label">Club</span>
-          <input className="input" value={form.club} placeholder="e.g. Corporate Cricket Club"
-            onChange={e => setForm(f => ({ ...f, club: e.target.value }))} />
-        </label>
-        <label className="field">
-          <span className="field-label">Squad Size</span>
-          <input className="input" type="number" min="0" value={form.playerCount}
-            onChange={e => setForm(f => ({ ...f, playerCount: e.target.value }))} />
-        </label>
-        <div className="field">
-          <span className="field-label">Accent Colour</span>
-          <div className="color-row">
-            {TEAM_COLORS.map(c => (
-              <button key={c} type="button" className={`color-dot ${form.color === c ? 'active' : ''}`}
-                style={{ background: c }} aria-label={`Colour ${c}`}
-                onClick={() => setForm(f => ({ ...f, color: c }))} />
-            ))}
-          </div>
-        </div>
-        <label className="field">
-          <span className="field-label">Core Players (one per line)</span>
-          <textarea className="input textarea" rows={5} value={form.roster}
-            placeholder={'Arjun Rao\nVikram Singh\n…'}
-            onChange={e => setForm(f => ({ ...f, roster: e.target.value }))} />
-          <span className="field-hint">Shared names across teams trigger conflict alerts when both play the same day.</span>
-        </label>
-      </div>
-    </Modal>
-  )
-}
-
-function TournamentEditor({ tour, onClose, store, teams }) {
-  const open = tour != null
-  const editing = Boolean(tour && tour.id)
-  const [form, setForm] = useState({ name: '', color: TEAM_COLORS[1], teamIds: [] })
-
-  useEffect(() => {
-    if (!open) return
-    setForm({ name: tour.name || '', color: tour.color || TEAM_COLORS[1], teamIds: tour.teamIds || [] })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
-
-  function toggleTeam(id) {
-    setForm(f => ({
-      ...f,
-      teamIds: f.teamIds.includes(id) ? f.teamIds.filter(x => x !== id) : [...f.teamIds, id],
-    }))
-  }
-
-  function save() {
-    const payload = { name: form.name.trim(), color: form.color, teamIds: form.teamIds }
-    if (editing) store.updateTournament(tour.id, payload)
-    else store.addTournament(payload)
-    onClose()
-  }
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={editing ? 'Edit Tournament' : 'Add Tournament'}
-      footer={
-        <div className="match-foot">
-          <button className="btn btn-primary" disabled={!form.name.trim()} onClick={save}>
-            {editing ? 'Save Changes' : 'Add Tournament'}
-          </button>
-          {editing && (
-            <button className="btn btn-danger-ghost" onClick={() => { store.deleteTournament(tour.id); onClose() }}>
-              Delete Tournament
-            </button>
-          )}
-        </div>
-      }
-    >
-      <div className="form">
-        <label className="field">
-          <span className="field-label">Tournament Name</span>
-          <input className="input" value={form.name} placeholder="e.g. Corporate Cup S4"
-            onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
-        </label>
-        <div className="field">
-          <span className="field-label">Accent Colour</span>
-          <div className="color-row">
-            {TEAM_COLORS.map(c => (
-              <button key={c} type="button" className={`color-dot ${form.color === c ? 'active' : ''}`}
-                style={{ background: c }} aria-label={`Colour ${c}`}
-                onClick={() => setForm(f => ({ ...f, color: c }))} />
-            ))}
-          </div>
-        </div>
-        <div className="field">
-          <span className="field-label">Enrolled Teams</span>
-          <div className="check-list">
-            {teams.map(t => (
-              <label key={t.id} className="check-item">
-                <input type="checkbox" checked={form.teamIds.includes(t.id)} onChange={() => toggleTeam(t.id)} />
-                <span>{t.name}</span>
-              </label>
-            ))}
-            {!teams.length && <span className="muted">Add a team first.</span>}
-          </div>
-        </div>
-      </div>
-    </Modal>
   )
 }

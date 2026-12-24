@@ -141,7 +141,10 @@ describe('cricheroesFixturesToMatches', () => {
     expect(first).toMatchObject({
       source: 'cricheroes',
       date: '2027-01-02',
+      startTime: '07:00', // UTC 01:30 → IST 07:00 (real scheduled time)
       slot: 'morning',
+      overs: 30,
+      ballType: 'leather',
       opponent: 'Icarus XI',
       venue: 'PSG Whitefield, Bengaluru',
       tournamentName: 'PSG Whitefield T30 season-3',
